@@ -205,8 +205,6 @@ def show_alignment_question(data):
 def show_visualization_page():
     st.subheader("Interactive visualisation")
     _, data = load_and_preprocess_police_data()
-    st.caption("")
-    st.caption("")
     show_demand_question(data)
     st.caption("")
     st.caption("")
