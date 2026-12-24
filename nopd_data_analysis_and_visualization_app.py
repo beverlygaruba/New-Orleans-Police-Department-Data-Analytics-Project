@@ -136,14 +136,95 @@ def show_overview_page():
         show_data_preparation(data)
 
 
+def show_demand_question(data):
+    st.subheader("When do residents call the most?")
+    day = st.selectbox("Choose a day", ["All days"] + WEEKDAYS)
+    public = public_calls(data)
+    if day != "All days":
+        public = public[public["weekday"] == day]
+    hourly = public.groupby("hour").size() / public["TimeCreate"].dt.date.nunique()
+    clock = [f"{h % 12 or 12}{'am' if h < 12 else 'pm'}" for h in hourly.index]
+    show_chart(px.bar(x=clock, y=hourly.values, title="Average public calls in each hour",
+                      labels={"x": "Time of day", "y": "Calls"}))
+    shares = public["shift"].value_counts(normalize=True).reindex(SHIFTS)
+    for column, shift in zip(st.columns(3), SHIFTS):
+        column.metric(shift, f"{shares[shift]:.1%}")
+    st.caption(f"The busiest hour starts at {clock[hourly.values.argmax()]} and the quietest at "
+               f"{clock[hourly.values.argmin()]}. Staff rotas should follow this pattern.")
+
+
+def show_response_question(data):
+    st.subheader("Which districts wait longest for help in an emergency?")
+    measure = st.selectbox("Which time do you want to see?", list(MEASURES), index=1, format_func=MEASURES.get)
+    emergency = emergency_calls(data)
+    medians = emergency.groupby("district")[measure].median().reindex(DISTRICTS)
+    fig = px.bar(x=medians.index, y=medians.values, text=medians.round(1).values,
+                 title=f"Typical minutes for {MEASURES[measure].lower()}", labels={"x": "", "y": "Minutes"})
+    if measure == "travel_min":
+        fig.add_hline(y=TARGET_MIN, line_dash="dash", annotation_text="City goal of 6 minutes")
+    show_chart(fig)
+    st.caption(f"Across the city the typical time is {emergency[measure].median():.1f} minutes. "
+               f"{medians.idxmax()} is slowest at {medians.max():.1f} and {medians.idxmin()} is fastest at "
+               f"{medians.min():.1f}.")
+
+
+def show_outcome_question(data):
+    st.subheader("Do long waits mean people are gone when officers arrive?")
+    public = public_calls(data)
+    category = st.selectbox("Type of call", ["All types"] + sorted(public["category"].unique()))
+    if category != "All types":
+        public = public[public["category"] == category]
+    priority = st.selectbox("Priority", ["All priorities", "0 Handled another way", "1 Routine", "2 Emergency"])
+    if priority != "All priorities":
+        public = public[public["priority"] == int(priority[0])]
+    goa = public.groupby("wait_band", observed=False)["Disposition"].agg(
+        rate=lambda s: (s == "GOA").mean() * 100, calls="size").reset_index()
+    show_chart(px.bar(goa, x="wait_band", y="rate", text=goa["rate"].round(1), hover_data=["calls"],
+                      title="How often the caller had already left",
+                      labels={"wait_band": "Wait before an officer was sent", "rate": "Percent", "calls": "Calls"}))
+    st.caption(f"{public['no_outcome'].mean():.1%} of these calls had no useful result. This means the person had "
+               "left, or the call was repeated, cancelled or found to be untrue. Calls with no officer sent are "
+               "not in the chart.")
+
+
+def show_alignment_question(data):
+    st.subheader("Are officers working where residents call from?")
+    assigned = data[data["PoliceDistrict"] != 0]
+    share = pd.crosstab(assigned["district"], assigned["source"], normalize="columns") * 100
+    long = share.reset_index().melt(id_vars="district", value_name="share")
+    show_chart(px.bar(long, x="district", y="share", color="source", barmode="group",
+                      color_discrete_map=SOURCE_COLORS, title="Each district's share of the city total",
+                      labels={"district": "", "share": "Percent", "source": "Started by"}))
+    gap = share["Officer started"] - share["Public call"]
+    st.caption(f"{gap.idxmin()} gets much less officer started work than its share of public calls. "
+               f"{gap.idxmax()} gets much more.")
+
+
+
+
+def show_visualization_page():
+    st.subheader("Interactive visualisation")
+    _, data = load_and_preprocess_police_data()
+    st.caption("")
+    st.caption("")
+    show_demand_question(data)
+    st.caption("")
+    st.caption("")
+    show_response_question(data)
+    st.caption("")
+    st.caption("")
+    show_outcome_question(data)
+    st.caption("")
+    st.caption("")
+    show_alignment_question(data)
 
 def build_and_display_police_data_app():
     st.set_page_config(page_title="NOPD Calls for Service 2026", layout="wide")
     pages = st.navigation([
         st.Page(show_overview_page, title="Data overview"),
+        st.Page(show_visualization_page, title="Interactive visualisation"),
     ])
     pages.run()
-
 
 if __name__ == "__main__":
     build_and_display_police_data_app()
