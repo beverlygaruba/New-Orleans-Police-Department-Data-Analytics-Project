@@ -216,11 +216,63 @@ def show_visualization_page():
     st.caption("")
     show_alignment_question(data)
 
+
+def build_sensitivity_table(data):
+    city = "City (Code 2 at start and end)"
+    scenarios = [("Our main method", "travel_min", "median", False, city),
+                 ("Using the average instead", "travel_min", "mean", False, city),
+                 ("Leaving out very long waits", "travel_min", "median", True, city),
+                 ("Counting any call that ended as an emergency", "travel_min", "median", False, "Broad"),
+                 ("Timing from the call, not from dispatch", "response_min", "median", False, city)]
+    rows = []
+    for name, *settings in scenarios:
+        districts, overall = district_scenario(data, *settings)
+        rows.append({"What we changed": name, "City minutes": f"{overall:.2f}",
+                     "Two slowest districts": " and ".join(districts.nlargest(2).index),
+                     "Fastest district": districts.idxmin()})
+    return pd.DataFrame(rows)
+
+
+
+def district_scenario(data, measure, statistic, remove_outliers, definition):
+    emergency = emergency_calls(data, definition)
+    if remove_outliers:
+        emergency = emergency[~emergency["is_outlier"]]
+    return emergency.groupby("district")[measure].agg(statistic), emergency[measure].agg(statistic)
+
+
+def show_sensitivity_page():
+    st.subheader("Sensitivity analysis")
+    _, data = load_and_preprocess_police_data()
+    st.write("Here we check whether our answers still hold when we measure things differently.")
+    st.dataframe(build_sensitivity_table(data), hide_index=True)
+    st.caption("")
+    st.caption("")
+    col1, col2 = st.columns(2)
+
+
+    st.caption("")
+    st.caption("")
+
+    measure = col1.selectbox("Time to measure", list(MEASURES), index=1, format_func=MEASURES.get)
+    statistic = col2.selectbox("Summary", ["median", "mean"],
+                               format_func={"median": "Middle value", "mean": "Average"}.get)
+    definition = col1.selectbox("What counts as an emergency",
+                                ["City (Code 2 at start and end)", "Code 2 at end only"])
+    remove = col2.selectbox("Very long waits", ["Keep them", "Leave them out"]) == "Leave them out"
+    base, _ = district_scenario(data, measure, "median", False, "City (Code 2 at start and end)")
+    test, overall = district_scenario(data, measure, statistic, remove, definition)
+    both = pd.DataFrame({"Main method": base, "Your choice": test}).reindex(DISTRICTS)
+    show_chart(px.bar(both, barmode="group", title="Main method compared with your choice",
+                      labels={"district": "", "value": "Minutes", "variable": "Method"}))
+
+
 def build_and_display_police_data_app():
     st.set_page_config(page_title="NOPD Calls for Service 2026", layout="wide")
     pages = st.navigation([
         st.Page(show_overview_page, title="Data overview"),
         st.Page(show_visualization_page, title="Interactive visualisation"),
+        st.Page(show_sensitivity_page, title="Sensitivity analysis"),
     ])
     pages.run()
 
