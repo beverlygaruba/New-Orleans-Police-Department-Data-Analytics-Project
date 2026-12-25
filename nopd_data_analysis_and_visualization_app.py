@@ -267,12 +267,37 @@ def show_sensitivity_page():
                       labels={"district": "", "value": "Minutes", "variable": "Method"}))
 
 
+DECISION_LOG = pd.DataFrame([
+    ["Almost 4 in 10 records were started by officers, not residents.", "Measured waiting times for residents only.",
+     "It shows what people actually experience."],
+    ["The city drive time was only just over the goal.", "Looked at each district.",
+     "Districts 3 and 7 were well over it."],
+    ["District 7 waits longest but District 3 has the longest drive.", "Separated waiting for an officer from driving.",
+     "The two problems need different fixes."],
+    ["Longer waits went with more people leaving.", "Checked each priority level.",
+     "Emergencies showed the opposite."],
+    ["A few very long waits pushed the average up.", "Used the middle value and also tested the average.",
+     "The middle value is a fairer picture."],
+    ["October was not complete.", "Compared calls a day.", "It avoids a false drop."],
+    ["Busy districts wait longer for a free officer but do not have longer drives.", "Compared both with call numbers.",
+     "More calls do not explain long drives."],
+    ["One bad month could explain the district results.", "Checked every month.",
+     "District 3 was in the slowest two all 10 months and District 7 in 8."],
+    ["Disturbance calls often lead nowhere.", "Left them out and checked again.", "The waiting pattern stayed."],
+], columns=["What I found", "What I changed", "Why it mattered"])
+
+
+def show_decision_log_page():
+    st.subheader("Decision log")
+    st.table(DECISION_LOG)
+
 def build_and_display_police_data_app():
     st.set_page_config(page_title="NOPD Calls for Service 2026", layout="wide")
     pages = st.navigation([
         st.Page(show_overview_page, title="Data overview"),
         st.Page(show_visualization_page, title="Interactive visualisation"),
         st.Page(show_sensitivity_page, title="Sensitivity analysis"),
+        st.Page(show_decision_log_page, title="Decision log"),
     ])
     pages.run()
 
