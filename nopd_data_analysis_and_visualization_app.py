@@ -291,6 +291,90 @@ def show_decision_log_page():
     st.subheader("Decision log")
     st.table(DECISION_LOG)
 
+def show_answer(before, after, changed, meaning):
+    st.markdown(f"**What we thought before the test.** {before}")
+    st.markdown(f"**What the test shows.** {after}")
+    st.info(f"**Does our conclusion change? {changed}.** {meaning}")
+
+
+def show_night_challenge(data):
+    st.markdown("**Management says** slow emergency response is a night time problem in one district, so more "
+                "night officers there will fix it.")
+    district = st.selectbox("Choose a district to test", DISTRICTS, index=6)
+    emergency = emergency_calls(data)
+    city = emergency.groupby("district")["response_min"].median()
+    table = pd.DataFrame({
+        district: emergency[emergency["district"] == district].groupby("shift")["response_min"].median(),
+        "Whole city": emergency.groupby("shift")["response_min"].median()}).reindex(SHIFTS)
+    show_chart(px.bar(table, barmode="group", title="Typical total wait in an emergency by shift",
+                      labels={"shift": "", "value": "Minutes", "variable": ""}))
+    slowest = table[district].idxmax()
+    name = slowest.split(" (")[0].lower()
+    night = slowest.startswith("Night")
+    rank = city.rank(ascending=False)[district]
+    show_answer(
+        f"{district} ranks {rank:.0f} of 8 for waiting time, where 1 is slowest.",
+        f"Its slowest shift is the {name} shift at {table[district].max():.1f} minutes. At night it is "
+        f"{table[district].iloc[2]:.1f} minutes.",
+        "Yes" if night else "No",
+        "Night cover is a sensible place to start." if night else
+        "Adding only night officers would miss the slowest part of the day.")
+
+
+def show_growth_challenge(data):
+    st.markdown("**Management says** the growth in work started by officers comes from one district.")
+    excluded = st.selectbox("Choose a district to leave out", DISTRICTS, index=2)
+    officer = data[(data["source"] == "Officer started") & data["month_name"].isin(["Feb", "Aug"])]
+
+    def daily(calls):
+        return (calls.groupby("month_name").size() / pd.Series({"Feb": 28, "Aug": 31})).reindex(["Feb", "Aug"])
+
+    table = pd.DataFrame({"All districts": daily(officer),
+                          f"Without {excluded}": daily(officer[officer["district"] != excluded])})
+    show_chart(px.bar(table, barmode="group", title="Officer started work each day",
+                      labels={"index": "", "value": "Calls a day", "variable": ""}))
+    growth = table.loc["Aug"] / table.loc["Feb"] - 1
+    driven = growth.iloc[1] < growth.iloc[0] / 2
+    show_answer(
+        f"This work grew by {growth.iloc[0]:.1%} from February to August.",
+        f"Without {excluded} it grew by {growth.iloc[1]:.1%}.",
+        "Yes" if driven else "No",
+        f"{excluded} explains most of the growth." if driven else
+        f"The growth remains without {excluded}, so it is not the only reason.")
+
+
+def show_target_challenge(data):
+    st.markdown("**Management says** fixing Districts 3 and 7 will be enough to meet the city goal of 6 minutes.")
+    saved = st.selectbox("Choose the minutes saved on each emergency drive there", [0.5, 1.0, 1.5, 2.0, 3.0],
+                         index=1)
+    emergency = emergency_calls(data).dropna(subset=["travel_min"])
+    travel = emergency["travel_min"] - saved * emergency["district"].isin(["District 3", "District 7"])
+    col1, col2 = st.columns(2)
+    col1.metric("Typical city drive now", f"{emergency['travel_min'].median():.2f} min")
+    col2.metric("Typical city drive after the change", f"{travel.median():.2f} min")
+    met = travel.median() <= TARGET_MIN
+    show_answer(
+        "The city misses the goal today.",
+        f"Saving {saved} minutes gives {travel.median():.2f} minutes, and {(travel <= TARGET_MIN).mean():.1%} of "
+        "emergencies are reached within 6 minutes.",
+        "Yes" if met else "No",
+        ("The city would meet the goal" if met else "The city would still miss the goal")
+        + ". This is a what if test and the data cannot show that the saving is possible.")
+
+
+def show_challenge_page():
+    st.subheader("Executive challenge")
+    _, data = load_and_preprocess_police_data()
+    question = st.selectbox("Choose a question from management", list(CHALLENGES))
+    CHALLENGES[question](data)
+
+
+CHALLENGES = {
+    "Is one district slow mainly at night?": show_night_challenge,
+    "Is one district behind the growth in officer started work?": show_growth_challenge,
+    "Would faster drives in Districts 3 and 7 meet the city goal?": show_target_challenge,
+}
+
 def build_and_display_police_data_app():
     st.set_page_config(page_title="NOPD Calls for Service 2026", layout="wide")
     pages = st.navigation([
@@ -298,6 +382,7 @@ def build_and_display_police_data_app():
         st.Page(show_visualization_page, title="Interactive visualisation"),
         st.Page(show_sensitivity_page, title="Sensitivity analysis"),
         st.Page(show_decision_log_page, title="Decision log"),
+        st.Page(show_challenge_page, title="Executive challenge"),
     ])
     pages.run()
 
